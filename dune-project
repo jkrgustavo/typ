@@ -22,7 +22,8 @@
  (description "A longer description")
  (depends
   (ocaml (>= 5.5.2))
-  menhir)
+  menhir
+  ppx_deriving)
  (tags
   ("add topics" "to describe" your project)))
 

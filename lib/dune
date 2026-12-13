@@ -1,8 +1,9 @@
 (library
- (name typ))
+ (name typ)
+ (preprocess (pps ppx_deriving.show ppx_deriving.eq)))
 
 (ocamllex lexer)
 
 (menhir 
  (modules parser)
- (flags --explain))
+ (flags --explain --strict))

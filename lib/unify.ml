@@ -1,45 +1,60 @@
 open Ast
-open Typecheck
+open Utils
 
-let rec occurs (name: string) (typ: typ) = 
-  match typ with
-  | TVar t when t = name -> true
-  | Arrow (pt, rt) -> (occurs name pt) || (occurs name rt)
+type subst = (string * typ) list
+
+let rec occurs (name: string) = function 
+  | TVar t -> t = name
+  | TApp (_, args) -> List.exists (occurs name) args
+  | TRigid _ -> false
+  | Arrow (params, return) -> (List.exists (occurs name) params) || (occurs name return)
   | Record flds -> List.exists (fun (_, ty) -> occurs name ty) flds
-  | _ -> false
+  | Unit | Bool | Int | Float | String -> false
+;;
 
-and apply_subst (subs: (string * typ) list) (typ: typ) =
-  let sub t_name sxs = 
-    (match List.find_map (fun (s_name, s_type) -> if s_name = t_name then Some s_type else None) sxs with
-    | Some x -> x
-    | None -> TVar t_name)
-  in
-  match typ with
-  | TVar t -> sub t subs
-  | Arrow (p, r) ->
-      Arrow (apply_subst subs p, apply_subst subs r)
+let rec apply_subst (subs: (string * typ) list) = function
+  | TVar t ->
+      (match List.assoc_opt t subs with
+      | Some x -> x
+      | None -> TVar t)
+  | TApp (name, args) -> TApp (name, List.map (apply_subst subs) args)
+  | Arrow (params, return) ->
+      Arrow (List.map (apply_subst subs) params, apply_subst subs return)
   | Record lst -> Record (List.map (fun (fn, fty) -> (fn, apply_subst subs fty)) lst)
   | t -> t
 
-and unify (ty1: typ) (ty2: typ) =
+and compose (s1: subst) (s2: subst) : subst =
+  List.map (fun (name, ty) -> (name, apply_subst s2 ty)) s1 @ s2
+;;
+
+let rec unify (ty1: typ) (ty2: typ) : (subst, type_error) result =
+  let mismatch = Type_mismatch { expected = ty1; actual = ty2 } in
+  match ty1, ty2 with
+  | TVar a, TVar b when a = b -> Ok []
+  | TVar a, t | t, TVar a ->
+      if occurs a t then Error (Infinite_type (a, t))
+      else Ok [(a, t)]
+  | TRigid a, TRigid b when a = b -> Ok []
+  | TApp (n1, args1), TApp (n2, args2) when n1 = n2 ->
+      unify_list ~on_mismatch:mismatch args1 args2
+  | Arrow (p1, r1), Arrow (p2, r2) ->
+      unify_list ~on_mismatch:mismatch (p1 @ [r1]) (p2 @ [r2])
+  | Record lst1, Record lst2 ->
+      let l1 = sort_fields lst1 and l2 = sort_fields lst2 in
+      if not (List.equal String.equal (List.map fst l1) (List.map fst l2)) then Error (mismatch)
+      else unify_list ~on_mismatch:mismatch (List.map snd l1) (List.map snd l2) 
+  | Bool, Bool | Int, Int | Float, Float | String, String | Unit, Unit -> Ok []
+  | (expected, actual) -> Error (Type_mismatch { expected; actual })
+
+and unify_list ~on_mismatch (ts1: typ list) (ts2: typ list) : (subst, type_error) result =
   let open Result.Syntax in
-  let rec aux t1 t2 =
-    match (t1, t2) with
-    | (TVar a, TVar b) when a = b -> Ok []
-    | (TVar a, t) | (t, TVar a)->
-      (match occurs a t with
-      | true -> Error (Infinite_type (a, t))
-      | false -> Ok [(a, t)])
-    | (Arrow (p1, r1), Arrow (p2, r2)) ->
-      let* s1 = aux p1 p2 in
-      let+ s2 = aux (apply_subst s1 r1) (apply_subst s1 r2) in
-      (List.map (fun (nm, typ) -> (nm, apply_subst s2 typ)) s1) @ s2
-    | (Record lst1, Record lst2) ->
-      let+ uni = result_map2 (fun (_, tx) (_, ty) -> aux tx ty) lst1 lst2 in
-      List.map2 (fun (name, typ) subs -> (name, apply_subst subs typ)) lst2 uni
-    | (Int, Int) | (Bool, Bool) -> Ok []
-    | (x, y) -> Error (Type_mismatch { expected = x; actual = y })
-  in 
-  let+ unid = aux ty1 ty2 in
-  unid
+  let rec aux acc l1 l2 =
+    match l1, l2 with
+    | [], [] -> Ok acc
+    | t1::r1, t2::r2 ->
+        let* s = unify (apply_subst acc t1) (apply_subst acc t2) in
+        aux (compose acc s) r1 r2
+    | _ -> Error on_mismatch
+  in
+  aux [] ts1 ts2
 ;;

@@ -46,10 +46,10 @@ program:
 
 decl:
     | TYPE; name = UIDENT; params = type_params; EQ; 
-      option(BAR); variants = separated_nonempty_list(BAR, variant); DOUBLE_SEMI
+      option(BAR); variants = separated_nonempty_list(BAR, variant); option(DOUBLE_SEMI)
         { TypeDecl { name; params; variants } }
     | FN; name = LIDENT; type_params = type_params; params = fn_params; ARROW; 
-      ret_ty = typ; EQ; body = body; DOUBLE_SEMI
+      ret_ty = typ; EQ; body = body; option(DOUBLE_SEMI)
         { FnDecl { name; type_params; params; ret_ty; body } }
 
 fn_params:

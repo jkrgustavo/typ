@@ -1,3 +1,4 @@
 (test
  (name test_typ)
- (libraries typ))
+ (libraries typ)
+ (preprocess (pps ppx_deriving.show ppx_deriving.eq)))

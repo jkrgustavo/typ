@@ -26,6 +26,8 @@ rule token = parse
     | "else"  { ELSE }
     | "true"  { BOOL true }
     | "false" { BOOL false }
+    | "match" { MATCH }
+    | "with"  { WITH }
 
     (* multi-char operators before single-char*)
     | "->"    { ARROW }
@@ -51,6 +53,7 @@ rule token = parse
     | '"'           { STRING (read_string (Buffer.create 16) lexbuf) }
     | float as s    { FLOAT (float_of_string s) }
     | int as s      { INT (int_of_string s) }
+    | "_"           { UNDERSCORE }
     | lident as s   { LIDENT s }
     | uident as s   { UIDENT s }
     | eof           { EOF }

@@ -57,6 +57,32 @@ let field_duplicates lst =
   Hashtbl.to_seq_keys dups |> List.of_seq
 ;;
 
+let rec check_pattern (ctx: ctx) (env: scheme Env.t) (pattern: pattern) (expected: typ): (scheme Env.t, type_error) result =
+  let open Result.Syntax in
+  match pattern with
+  | PUnit -> let+ () = unify_in ctx expected Unit in env
+  | PInt _ -> let+ () = unify_in ctx expected Int in env
+  | PBool _ -> let+ () = unify_in ctx expected Bool in env
+  | PString _ -> let+ () = unify_in ctx expected String in env
+  | PWild -> Ok env
+  | PVar name ->
+      Ok (Env.add name (mono (resolve ctx expected)) env)
+  | PCtor (name, subpats) ->
+      (match Env.find_opt name ctx.ctors with
+      | None -> Error (Unknown_ctor name)
+      | Some info ->
+          let (arg_typs, ret_typ) = instantiate_ctor ctx info in
+          if List.length subpats <> List.length arg_typs then
+            Error (Arity_mismatch { expected = List.length arg_typs; actual = List.length subpats })
+          else
+            let* () = unify_in ctx expected ret_typ in
+            List.fold_left2
+              (fun acc_res pat ty ->
+                let* e = acc_res in 
+                check_pattern ctx e pat ty)
+              (Ok env) subpats arg_typs)
+;;
+
 let rec infer (ctx: ctx) (env: scheme Env.t) : expr -> (typ, type_error) result = 
   let open Result.Syntax in
   function
@@ -73,21 +99,12 @@ let rec infer (ctx: ctx) (env: scheme Env.t) : expr -> (typ, type_error) result 
       let* () = expct ctx env e1 Int in
       let+ () = expct ctx env e2 Int in
       Int
-  | Ctor (name, args) ->
+  | Ctor name ->
       (match Env.find_opt name ctx.ctors with
       | None -> Error (Unknown_ctor name)
       | Some info ->
           let (arg_typs, ret_typ) = instantiate_ctor ctx info in
-          if List.length args <> List.length arg_typs then
-            Error (Arity_mismatch { expected = List.length arg_typs; actual = List.length args })
-          else
-            let+ () =
-              List.fold_left2
-                (fun acc arg expected ->
-                  let* () = acc in expct ctx env arg expected)
-                (Ok ()) args arg_typs
-            in
-            resolve ctx ret_typ)
+          Ok (List.fold_right (fun a acc -> Arrow (a, acc)) arg_typs ret_typ))
   | Let (name, e1, e2) ->
       let* t1 = infer ctx env e1 in
       infer ctx (Env.add name (mono t1) env) e2
@@ -96,35 +113,37 @@ let rec infer (ctx: ctx) (env: scheme Env.t) : expr -> (typ, type_error) result 
       infer ctx (Env.add name (mono t1) env) e2
   | If (cond, then_e, else_e) ->
       let* () = expct ctx env cond Bool in
-      let* t1 = infer ctx env then_e in
-      let+ () = expct ctx env else_e t1 in
-      resolve ctx t1
-  | Fun (params, body) -> 
-      let (env', param_typs) = 
-        List.fold_left 
-          (fun (e, ts) (name, annot) ->
-            let ty = 
-              match annot with 
-              | Some t -> t 
-              | None -> fresh_tvar ctx 
-            in
-            (Env.add name (mono ty) e, ty::ts))
-          (env, []) params
+      let* ty = infer ctx env then_e in
+      let+ () = expct ctx env else_e ty in
+      resolve ctx ty
+  | Match (scrut, arms) ->
+      let* scrut_ty = infer ctx env scrut in
+      let resulting_ty = fresh_tvar ctx in
+      let* () =
+        List.fold_left
+          (fun acc_res (pat, rhs) ->
+            let* () = acc_res in
+            let* env' = check_pattern ctx env pat scrut_ty in
+            let* arm_ty = infer ctx env' rhs in
+            unify_in ctx resulting_ty arm_ty)
+          (Ok ()) arms
       in
-      let+ body_ty = infer ctx env' body in
-      resolve ctx (Arrow (List.rev param_typs, body_ty))
-  | App (fn_e, args) ->
+      Ok (resolve ctx resulting_ty)
+  | Fun (name, annot, body) -> 
+      let param_ty = match annot with
+        | Some t -> t
+        | None -> fresh_tvar ctx
+      in
+      let+ body_ty = infer ctx (Env.add name (mono param_ty) env) body in
+      resolve ctx (Arrow (param_ty, body_ty))
+  | App (fn_e, arg_e) ->
       let* fn_t = infer ctx env fn_e in
-      let* arg_ts = result_map (infer ctx env) args in
+      let* arg_t = infer ctx env arg_e in
       let ret_t = fresh_tvar ctx in
       let+ () =
         match resolve ctx fn_t with
-        | Arrow (params, _) when List.length params <> List.length arg_ts -> 
-            Error (Arity_mismatch { expected = List.length params; actual = List.length arg_ts })
-        | (Arrow _ | TVar _) as t -> 
-            unify_in ctx t (Arrow (arg_ts, ret_t))
-        | other -> 
-            Error (Not_a_function other)
+        | (Arrow _ | TVar _) as t -> unify_in ctx t (Arrow (arg_t, ret_t))
+        | other -> Error (Not_a_function other)
       in resolve ctx ret_t
   | RecordLit lst -> 
       (match field_duplicates lst with
@@ -166,7 +185,12 @@ let collect_decls (decls: program): scheme Env.t * ctor_info Env.t =
             in
             (env, ctors')
         | FnDecl { name; type_params; params; ret_ty; _ } -> 
-            let fn_ty = Arrow (List.map snd params, ret_ty) in
+            let param_tys =
+              match params with
+              | [] -> [Unit]
+              | _ -> List.map snd params
+            in
+            let fn_ty = List.fold_right (fun p acc -> Arrow (p, acc)) param_tys ret_ty in
             let scheme = { vars = type_params; ty = fn_ty } in
             (Env.add name scheme env, ctors)
       )

@@ -3,8 +3,15 @@ type typ =
   | TVar of string
   | TApp of string * typ list
   | TRigid of string
-  | Arrow of typ list * typ 
+  | Arrow of typ * typ 
   | Record of (string * typ) list
+[@@deriving show { with_path = false }]
+
+type pattern =
+  | PUnit | PInt of int | PBool of bool | PString of string (* TODO: | PFloat *)
+  | PWild
+  | PVar of string
+  | PCtor of string * pattern list
 [@@deriving show { with_path = false }]
 
 type expr =
@@ -15,13 +22,14 @@ type expr =
   | StringLit of string
   | RecordLit of (string * expr) list
   | Var of string
-  | Ctor of string * expr list
+  | Ctor of string
   | Add of expr * expr
   | Let of string * expr * expr
   | LetRec of string * expr * typ * expr
   | If of expr * expr * expr
-  | App of expr * expr list
-  | Fun of (string * typ option) list * expr
+  | Match of expr * (pattern * expr) list
+  | App of expr * expr
+  | Fun of string * typ option * expr
   | Field of expr * string
 [@@deriving show { with_path = false }]
 
@@ -60,11 +68,12 @@ let rec string_of_typ = function
   | TApp (name, []) -> name
   | TApp (name, args) ->
     Printf.sprintf "%s<%s>" name (String.concat ", " (List.map string_of_typ args))
-  | Arrow (params, return) -> 
-      params
-      |> List.map (fun p -> string_of_typ p)
-      |> String.concat ", "
-      |> (fun s -> Printf.sprintf "(%s) -> %s" s (string_of_typ return))
+  | Arrow (param, return) -> 
+      let p_str = match param with
+        | Arrow _ -> Printf.sprintf "(%s)" (string_of_typ param)
+        | _ -> string_of_typ param
+      in
+      Printf.sprintf "%s -> %s" p_str (string_of_typ return)
   | Record lst -> 
       List.map (fun (name, typ) -> name ^ ": " ^ (string_of_typ typ)) lst
       |> String.concat ", "

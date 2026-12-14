@@ -7,7 +7,7 @@ let rec occurs (name: string) = function
   | TVar t -> t = name
   | TApp (_, args) -> List.exists (occurs name) args
   | TRigid _ -> false
-  | Arrow (params, return) -> (List.exists (occurs name) params) || (occurs name return)
+  | Arrow (param, return) -> occurs name param || occurs name return
   | Record flds -> List.exists (fun (_, ty) -> occurs name ty) flds
   | Unit | Bool | Int | Float | String -> false
 ;;
@@ -18,8 +18,8 @@ let rec apply_subst (subs: (string * typ) list) = function
       | Some x -> x
       | None -> TVar t)
   | TApp (name, args) -> TApp (name, List.map (apply_subst subs) args)
-  | Arrow (params, return) ->
-      Arrow (List.map (apply_subst subs) params, apply_subst subs return)
+  | Arrow (param, return) ->
+      Arrow (apply_subst subs param, apply_subst subs return)
   | Record lst -> Record (List.map (fun (fn, fty) -> (fn, apply_subst subs fty)) lst)
   | t -> t
 
@@ -38,7 +38,7 @@ let rec unify (ty1: typ) (ty2: typ) : (subst, type_error) result =
   | TApp (n1, args1), TApp (n2, args2) when n1 = n2 ->
       unify_list ~on_mismatch:mismatch args1 args2
   | Arrow (p1, r1), Arrow (p2, r2) ->
-      unify_list ~on_mismatch:mismatch (p1 @ [r1]) (p2 @ [r2])
+      unify_list ~on_mismatch:mismatch [p1; r1] [p2; r2]
   | Record lst1, Record lst2 ->
       let l1 = sort_fields lst1 and l2 = sort_fields lst2 in
       if not (List.equal String.equal (List.map fst l1) (List.map fst l2)) then Error (mismatch)

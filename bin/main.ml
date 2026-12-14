@@ -4,35 +4,50 @@ open Typ
 open Parse
 
 let prgm_src = 
-{|type Option<a> =
+{|
+type Option<a> =
   | Some(a)
   | None
 ;;
 
-fn id<a>(x: a) -> a =
-  x
+type Pair<a, b> =
+  | Pair(a, b)
 ;;
 
-fn wrap<a>(x: a) -> Option<a> =
-  Some(x)
+fn id<a>(x: a) -> a = x ;;
+
+fn add(x: Int, y: Int) -> Int = x + y ;;
+
+fn apply<a, b> (f: a -> b) (x: a) -> b = f x ;;
+
+fn map_option<a, b>(f: a -> b, opt: Option<a>) -> Option<b> =
+  match opt with
+  | Some(x) => Some (f x)
+  | None    => None
 ;;
 
-// Mutual recursion (calls `helper` before it's defined)
-fn start(flag: Bool, n: Int) -> Int =
-  if flag then n else helper(n + 1)
+fn start (flag: Bool) (n: Int) -> Int =
+  if flag then n else helper (n + 1)
 ;;
 
 fn helper(n: Int) -> Int =
-  start(true, n)
+  start true n
 ;;
 
-fn main() -> Option<Int> =
-  let pt = { x: id(10), y: 20 };
-  let ok = id(true);
-  let inc = fn(n) => n + 1;
-  let sum = inc(pt.x + pt.y);
-  if ok then wrap(sum) else None
-;;|}
+fn main() -> Option<Pair<Bool, Int>> =
+  let pt = { x: id 10, y: id(20) };
+  let add10 = add 10;
+  let add5 = add(5);
+  let sum = add (add10 pt.x) (add5 pt.y);
+  let inc = fn x => x + 1;
+  let pair_sum = fn x y => x + y;
+  let thunk = fn () => pair_sum(sum, inc 1);
+  let opt_val = apply Some (thunk ());
+  let make_true_pair = Pair true;
+  let tag_opt = map_option make_true_pair;
+  tag_opt opt_val
+;;
+|}
 
 let ast prgm = 
   let open Result.Syntax in
@@ -61,6 +76,9 @@ let () =
   | Ok expr ->
       (match typs expr with
       | Error (s, e) -> Printf.printf "[TYPECHECK ERROR] [%s] '%s'" s (Ast.string_of_error e)
-      | Ok () -> ())
+      | Ok () -> 
+          Typ.Eval.run_program expr
+          |> Typ.Eval.string_of_value
+          |> print_endline)
   
 

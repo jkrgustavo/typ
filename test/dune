@@ -2,3 +2,9 @@
  (name test_typ)
  (libraries typ)
  (preprocess (pps ppx_deriving.show ppx_deriving.eq)))
+
+(cram
+ (deps
+  %{bin:typ}
+  (glob_files files/*.lang)
+  (glob_files files/negative/*.lang)))

@@ -1,0 +1,6 @@
+type Option<a> = | Some(a) | None ;;
+fn bad(o: Option<Int>) -> Int =
+  match o with
+  | Some => 1
+  | None => 0
+;;

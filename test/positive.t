@@ -3,116 +3,208 @@ and match should all typecheck. Running it should eval to Some(Pair(true, 47)).
 
   $ typ files/positive.lang
   Executing files/positive.lang...
-  TypeDecl {name = "Option"; params = ["a"];
-    variants = [("Some", [(TVar "a")]); ("None", [])]}
+  > type Option<a>
+    | Some(a)
+    | None()
   
-  TypeDecl {name = "Pair"; params = ["a"; "b"];
-    variants = [("Pair", [(TVar "a"); (TVar "b")])]}
+  > type Pair<a, b>
+    | Pair(a, b)
   
-  FnDecl {name = "id"; type_params = ["a"]; params = [("x", (TVar "a"))];
-    ret_ty = (TVar "a"); body = (Var "x")}
-  
-  FnDecl {name = "add"; type_params = []; params = [("x", Int); ("y", Int)];
-    ret_ty = Int; body = (Add ((Var "x"), (Var "y")))}
-  
-  FnDecl {name = "apply"; type_params = ["a"; "b"];
-    params = [("f", (Arrow ((TVar "a"), (TVar "b")))); ("x", (TVar "a"))];
-    ret_ty = (TVar "b"); body = (App ((Var "f"), (Var "x")))}
-  
-  FnDecl {name = "map_option"; type_params = ["a"; "b"];
-    params =
-    [("f", (Arrow ((TVar "a"), (TVar "b"))));
-      ("opt", (TApp ("Option", [(TVar "a")])))];
-    ret_ty = (TApp ("Option", [(TVar "b")]));
-    body =
-    (Match ((Var "opt"),
-       [((PCtor ("Some", [(PVar "x")])),
-         (App ((Ctor "Some"), (App ((Var "f"), (Var "x"))))));
-         ((PCtor ("None", [])), (Ctor "None"))]
-       ))}
-  
-  FnDecl {name = "start"; type_params = [];
-    params = [("flag", Bool); ("n", Int)]; ret_ty = Int;
-    body =
-    (If ((Var "flag"), (Var "n"),
-       (App ((Var "helper"), (Add ((Var "n"), (IntLit 1)))))))}
-  
-  FnDecl {name = "helper"; type_params = []; params = [("n", Int)];
-    ret_ty = Int;
-    body = (App ((App ((Var "start"), (BoolLit true))), (Var "n")))}
-  
-  FnDecl {name = "main"; type_params = []; params = [("_", Unit)];
-    ret_ty = (TApp ("Option", [(TApp ("Pair", [Bool; Int]))]));
-    body =
-    (Let ("pt",
-       (RecordLit
-          [("x", (App ((Var "id"), (IntLit 10))));
-            ("y", (App ((Var "id"), (IntLit 20))))]),
-       (Let ("add10", (App ((Var "add"), (IntLit 10))),
-          (Let ("add5", (App ((Var "add"), (IntLit 5))),
-             (Let ("sum",
-                (App (
-                   (App ((Var "add"),
-                      (App ((Var "add10"), (Field ((Var "pt"), "x")))))),
-                   (App ((Var "add5"), (Field ((Var "pt"), "y")))))),
-                (Let ("inc", (Fun ("x", None, (Add ((Var "x"), (IntLit 1))))),
-                   (Let ("pair_sum",
-                      (Fun ("x", None,
-                         (Fun ("y", None, (Add ((Var "x"), (Var "y"))))))),
-                      (Let ("thunk",
-                         (Fun ("_", (Some Unit),
-                            (App ((App ((Var "pair_sum"), (Var "sum"))),
-                               (App ((Var "inc"), (IntLit 1)))))
-                            )),
-                         (Let ("opt_val",
-                            (App ((App ((Var "apply"), (Ctor "Some"))),
-                               (App ((Var "thunk"), UnitLit)))),
-                            (Let ("make_true_pair",
-                               (App ((Ctor "Pair"), (BoolLit true))),
-                               (Let ("tag_opt",
-                                  (App ((Var "map_option"),
-                                     (Var "make_true_pair"))),
-                                  (App ((Var "tag_opt"), (Var "opt_val")))))
-                               ))
-                            ))
-                         ))
-                      ))
-                   ))
-                ))
-             ))
-          ))
-       ))}
-  
-  [add]
-  { vars = []; ty = (Arrow (Int, (Arrow (Int, Int)))) }
-  
-  [apply]
-  { vars = ["a"; "b"];
-    ty =
-    (Arrow ((Arrow ((TVar "a"), (TVar "b"))), (Arrow ((TVar "a"), (TVar "b")))
-       ))
-    }
-  
-  [helper]
-  { vars = []; ty = (Arrow (Int, Int)) }
-  
-  [id]
-  { vars = ["a"]; ty = (Arrow ((TVar "a"), (TVar "a"))) }
-  
-  [main]
-  { vars = [];
-    ty = (Arrow (Unit, (TApp ("Option", [(TApp ("Pair", [Bool; Int]))])))) }
-  
-  [map_option]
-  { vars = ["a"; "b"];
-    ty =
-    (Arrow ((Arrow ((TVar "a"), (TVar "b"))),
-       (Arrow ((TApp ("Option", [(TVar "a")])), (TApp ("Option", [(TVar "b")]))
-          ))
-       ))
-    }
-  
-  [start]
-  { vars = []; ty = (Arrow (Bool, (Arrow (Int, Int)))) }
-  
+  > fn id(x: a) -> (a)
+    > var x
+      => a
+  > fn add(x: Int, y: Int) -> (Int)
+    > add
+      > var x
+        => Int
+      > var y
+        => Int
+      => Int
+  > fn apply(f: a -> b, x: a) -> (b)
+    > app
+      > var f
+        => a -> b
+      > var x
+        => a
+      => b
+  > fn map_option(f: a -> b, opt: Option<a>) -> (Option<b>)
+    > match
+      > var opt
+        => Option<a>
+      > app
+        > ctor Some
+          => ?t2 -> Option<?t2>
+        > app
+          > var f
+            => a -> b
+          > var x
+            => a
+          => b
+        => Option<b>
+      > ctor None
+        => Option<?t6>
+      => Option<b>
+  > fn start(flag: Bool, n: Int) -> (Int)
+    > if
+      > var flag
+        => Bool
+      > var n
+        => Int
+      > app
+        > var helper
+          => Int -> Int
+        > add
+          > var n
+            => Int
+          > (IntLit 1)
+            => Int
+          => Int
+        => Int
+      => Int
+  > fn helper(n: Int) -> (Int)
+    > app
+      > app
+        > var start
+          => Bool -> Int -> Int
+        > (BoolLit true)
+          => Bool
+        => Int -> Int
+      > var n
+        => Int
+      => Int
+  > fn main(_: Unit) -> (Option<Pair<Bool, Int>>)
+    > let pt
+      > record
+        > app
+          > var id
+            => ?t0 -> ?t0
+          > (IntLit 10)
+            => Int
+          => Int
+        > app
+          > var id
+            => ?t2 -> ?t2
+          > (IntLit 20)
+            => Int
+          => Int
+        => { x: Int, y: Int }
+      > let add10
+        > app
+          > var add
+            => Int -> Int -> Int
+          > (IntLit 10)
+            => Int
+          => Int -> Int
+        > let add5
+          > app
+            > var add
+              => Int -> Int -> Int
+            > (IntLit 5)
+              => Int
+            => Int -> Int
+          > let sum
+            > app
+              > app
+                > var add
+                  => Int -> Int -> Int
+                > app
+                  > var add10
+                    => Int -> Int
+                  > .x
+                    > var pt
+                      => { x: Int, y: Int }
+                    => Int
+                  => Int
+                => Int -> Int
+              > app
+                > var add5
+                  => Int -> Int
+                > .y
+                  > var pt
+                    => { x: Int, y: Int }
+                  => Int
+                => Int
+              => Int
+            > let inc
+              > fn x
+                > add
+                  > var x
+                    => ?t10
+                  > (IntLit 1)
+                    => Int
+                  => Int
+                => Int -> Int
+              > let pair_sum
+                > fn x
+                  > fn y
+                    > add
+                      > var x
+                        => ?t11
+                      > var y
+                        => ?t12
+                      => Int
+                    => Int -> Int
+                  => Int -> Int -> Int
+                > let thunk
+                  > fn _
+                    > app
+                      > app
+                        > var pair_sum
+                          => Int -> Int -> Int
+                        > var sum
+                          => Int
+                        => Int -> Int
+                      > app
+                        > var inc
+                          => Int -> Int
+                        > (IntLit 1)
+                          => Int
+                        => Int
+                      => Int
+                    => Unit -> Int
+                  > let opt_val
+                    > app
+                      > app
+                        > var apply
+                          => (?t16 -> ?t17) -> ?t16 -> ?t17
+                        > ctor Some
+                          => ?t18 -> Option<?t18>
+                        => ?t18 -> Option<?t18>
+                      > app
+                        > var thunk
+                          => Unit -> Int
+                        > UnitLit
+                          => Unit
+                        => Int
+                      => Option<Int>
+                    > let make_true_pair
+                      > app
+                        > ctor Pair
+                          => ?t22 -> ?t23 -> Pair<?t22, ?t23>
+                        > (BoolLit true)
+                          => Bool
+                        => ?t23 -> Pair<Bool, ?t23>
+                      > let tag_opt
+                        > app
+                          > var map_option
+                            => (?t25 -> ?t26) -> Option<?t25> -> Option<?t26>
+                          > var make_true_pair
+                            => ?t23 -> Pair<Bool, ?t23>
+                          => Option<?t23> -> Option<Pair<Bool, ?t23>>
+                        > app
+                          > var tag_opt
+                            => Option<?t23> -> Option<Pair<Bool, ?t23>>
+                          > var opt_val
+                            => Option<Int>
+                          => Option<Pair<Bool, Int>>
+                        => Option<Pair<Bool, Int>>
+                      => Option<Pair<Bool, Int>>
+                    => Option<Pair<Bool, Int>>
+                  => Option<Pair<Bool, Int>>
+                => Option<Pair<Bool, Int>>
+              => Option<Pair<Bool, Int>>
+            => Option<Pair<Bool, Int>>
+          => Option<Pair<Bool, Int>>
+        => Option<Pair<Bool, Int>>
+      => Option<Pair<Bool, Int>>
   Some(Pair(true, 47))

@@ -7,6 +7,7 @@ type scheme = {
   vars: string list; 
   ty: typ 
 } [@@deriving show { with_path = false }]
+
 type ctor_info = {
   type_params: string list;
   arg_typs: typ list;
@@ -41,8 +42,7 @@ let instantiate_ctor ctx info =
 let resolve ctx ty = Unify.apply_subst ctx.subst ty
 
 let unify_in ctx expected actual =
-  let open Result.Syntax in
-  let+ s = Unify.unify (resolve ctx expected) (resolve ctx actual) in
+  let s = Unify.unify (resolve ctx expected) (resolve ctx actual) in
   ctx.subst <- Unify.compose ctx.subst s
 ;;
 
@@ -57,117 +57,118 @@ let field_duplicates lst =
   Hashtbl.to_seq_keys dups |> List.of_seq
 ;;
 
-let rec check_pattern (ctx: ctx) (env: scheme Env.t) (pattern: pattern) (expected: typ): (scheme Env.t, type_error) result =
-  let open Result.Syntax in
+let rec check_pattern (ctx: ctx) (env: scheme Env.t) (pattern: pattern) (expected: typ): scheme Env.t =
   match pattern with
-  | PUnit -> let+ () = unify_in ctx expected Unit in env
-  | PInt _ -> let+ () = unify_in ctx expected Int in env
-  | PBool _ -> let+ () = unify_in ctx expected Bool in env
-  | PString _ -> let+ () = unify_in ctx expected String in env
-  | PWild -> Ok env
+  | PUnit -> unify_in ctx expected Unit; env
+  | PInt _ -> unify_in ctx expected Int; env
+  | PBool _ -> unify_in ctx expected Bool; env
+  | PString _ -> unify_in ctx expected String; env
+  | PWild -> env
   | PVar name ->
-      Ok (Env.add name (mono (resolve ctx expected)) env)
+      Env.add name (mono (resolve ctx expected)) env
   | PCtor (name, subpats) ->
       (match Env.find_opt name ctx.ctors with
-      | None -> Error (Unknown_ctor name)
+      | None -> Diag.error (Unknown_ctor name); env
       | Some info ->
           let (arg_typs, ret_typ) = instantiate_ctor ctx info in
-          if List.length subpats <> List.length arg_typs then
-            Error (Arity_mismatch { expected = List.length arg_typs; actual = List.length subpats })
-          else
-            let* () = unify_in ctx expected ret_typ in
+          if List.length subpats <> List.length arg_typs then (
+            Diag.error (Arity_mismatch { expected = List.length arg_typs; actual = List.length subpats }); env
+          ) else (
+            unify_in ctx expected ret_typ;
             List.fold_left2
               (fun acc_res pat ty ->
-                let* e = acc_res in 
+                let e = acc_res in 
                 check_pattern ctx e pat ty)
-              (Ok env) subpats arg_typs)
+              env subpats arg_typs))
 ;;
 
-let rec infer (ctx: ctx) (env: scheme Env.t) : expr -> (typ, type_error) result = 
-  let open Result.Syntax in
-  function
-  | UnitLit -> Ok Unit
-  | IntLit _ -> Ok Int
-  | FloatLit _ -> Ok Float
-  | BoolLit _ -> Ok Bool
-  | StringLit _ -> Ok String
+let rec infer (ctx: ctx) (env: scheme Env.t) (expr: expr): typ = 
+  Log.span (Ast.expr_label expr) @@ fun () -> 
+  let inferred = 
+  match expr with
+  | UnitLit -> Unit
+  | IntLit _ -> Int
+  | FloatLit _ -> Float
+  | BoolLit _ -> Bool
+  | StringLit _ -> String
   | Var name -> 
       (match Env.find_opt name env with
-      | Some scheme -> Ok (instantiate ctx scheme)
-      | None -> Error (Unbound_var name))
+      | Some scheme -> instantiate ctx scheme
+      | None -> Diag.error (Unbound_var name); TError)
   | Add (e1, e2) -> 
-      let* () = expct ctx env e1 Int in
-      let+ () = expct ctx env e2 Int in
+      expct ctx env e1 Int;
+      expct ctx env e2 Int;
       Int
   | Ctor name ->
       (match Env.find_opt name ctx.ctors with
-      | None -> Error (Unknown_ctor name)
+      | None -> Diag.error (Unknown_ctor name); TError
       | Some info ->
           let (arg_typs, ret_typ) = instantiate_ctor ctx info in
-          Ok (List.fold_right (fun a acc -> Arrow (a, acc)) arg_typs ret_typ))
+          List.fold_right (fun a acc -> Arrow (a, acc)) arg_typs ret_typ)
   | Let (name, e1, e2) ->
-      let* t1 = infer ctx env e1 in
+      let t1 = infer ctx env e1 in
       infer ctx (Env.add name (mono t1) env) e2
   | LetRec (name, e1, t1, e2) -> 
-      let* () = expct ctx (Env.add name (mono t1) env) e1 t1 in
+      expct ctx (Env.add name (mono t1) env) e1 t1;
       infer ctx (Env.add name (mono t1) env) e2
   | If (cond, then_e, else_e) ->
-      let* () = expct ctx env cond Bool in
-      let* ty = infer ctx env then_e in
-      let+ () = expct ctx env else_e ty in
+      expct ctx env cond Bool;
+      let ty = infer ctx env then_e in
+      expct ctx env else_e ty;
       resolve ctx ty
   | Match (scrut, arms) ->
-      let* scrut_ty = infer ctx env scrut in
+      let scrut_ty = infer ctx env scrut in
       let resulting_ty = fresh_tvar ctx in
-      let* () =
-        List.fold_left
-          (fun acc_res (pat, rhs) ->
-            let* () = acc_res in
-            let* env' = check_pattern ctx env pat scrut_ty in
-            let* arm_ty = infer ctx env' rhs in
+        List.iter
+          (fun (pat, rhs) ->
+            let env' = check_pattern ctx env pat scrut_ty in
+            let arm_ty = infer ctx env' rhs in
             unify_in ctx resulting_ty arm_ty)
-          (Ok ()) arms
-      in
-      Ok (resolve ctx resulting_ty)
+          arms;
+      resolve ctx resulting_ty
   | Fun (name, annot, body) -> 
       let param_ty = match annot with
         | Some t -> t
         | None -> fresh_tvar ctx
       in
-      let+ body_ty = infer ctx (Env.add name (mono param_ty) env) body in
+      let body_ty = infer ctx (Env.add name (mono param_ty) env) body in
       resolve ctx (Arrow (param_ty, body_ty))
   | App (fn_e, arg_e) ->
-      let* fn_t = infer ctx env fn_e in
-      let* arg_t = infer ctx env arg_e in
+      let fn_t = infer ctx env fn_e in
+      let arg_t = infer ctx env arg_e in
       let ret_t = fresh_tvar ctx in
-      let+ () =
-        match resolve ctx fn_t with
-        | (Arrow _ | TVar _) as t -> unify_in ctx t (Arrow (arg_t, ret_t))
-        | other -> Error (Not_a_function other)
-      in resolve ctx ret_t
+        (match resolve ctx fn_t with
+        | TError -> TError
+        | (Arrow _ | TVar _) as t -> 
+            unify_in ctx t (Arrow (arg_t, ret_t));
+            resolve ctx ret_t
+        | other -> Diag.error (Not_a_function other); TError)
   | RecordLit lst -> 
       (match field_duplicates lst with
       | [] -> 
-          let+ fields = result_map
+          let fields = List.map 
             (fun (name, expr) -> 
-              let+ t = infer ctx env expr in 
+              let t = infer ctx env expr in 
               (name, t)) 
             lst 
           in 
           Record (sort_fields fields)
-      | ds -> Error (Duplicate_fields ds))
+      | ds -> Diag.error (Duplicate_fields ds); TError)
   | Field (expr, field) -> 
-      let* t = infer ctx env expr in
+      let t = infer ctx env expr in
       (match resolve ctx t with
+      | TError -> TError
       | Record fields -> 
           (match List.assoc_opt field fields with
-          | Some field_ty -> Ok field_ty
-          | None -> Error (Missing_field field))
-      | other -> Error (Not_a_record other))
+          | Some field_ty -> field_ty
+          | None -> Diag.error (Missing_field field); TError)
+      | other -> Diag.error (Not_a_record other); TError)
+  in
+  Log.debug "=> %s" (string_of_typ inferred);
+  inferred
 
 and expct ctx env expr expected =
-  let open Result.Syntax in
-  let* actual = infer ctx env expr in
+  let actual = infer ctx env expr in
   unify_in ctx expected actual
 ;;
 
@@ -198,24 +199,40 @@ let collect_decls (decls: program): scheme Env.t * ctor_info Env.t =
 ;;
 
 let check_decl (env: scheme Env.t) (ctors: ctor_info Env.t) = function
-  | TypeDecl _ -> Ok ()
+  | TypeDecl { name; params; variants } ->
+      (* DEBUG *)
+      variants
+      |> List.map (fun (name, tys) -> (name, (List.map (string_of_typ) tys)))
+      |> List.map (fun (name, tys) -> Printf.sprintf "  | %s(%s)" name (String.concat ", " tys))
+      |> String.concat "\n"
+      |> (fun varians -> Printf.sprintf "> type %s<%s>\n%s\n" name (String.concat ", " params) varians)
+      |> (Log.debug "%s")
   | FnDecl { name; type_params; params; ret_ty; body } ->
-      let rigid_sub = List.map (fun v -> (v, TRigid v)) type_params in
-      let rigidify = Unify.apply_subst rigid_sub in
-      let local_env =
-        List.fold_left
-          (fun acc (param_name, param_ty) ->
-            Env.add param_name (mono (rigidify param_ty)) acc)
+      Diag.with_context (Printf.sprintf "fn '%s'" name) @@ fun () ->
+        let rigid_sub = List.map (fun v -> (v, TRigid v)) type_params in
+        let rigidify = Unify.apply_subst rigid_sub in
+        let local_env =
+          List.fold_left
+            (fun acc (param_name, param_ty) ->
+              Env.add param_name (mono (rigidify param_ty)) acc)
           env params
-      in
-      let ctx = { subst = []; next_id = 0; ctors } in
-      expct ctx local_env body (rigidify ret_ty)
-      |> Result.map_error (fun err -> (name, err))
+        in
+
+        (* DEBUG: *)
+        let dgb_fmt = 
+          params
+          |> List.map (fun (name, typ) -> Printf.sprintf "%s: %s" name (string_of_typ typ))
+          |> String.concat ", "
+          |> (fun prms -> Printf.sprintf "fn %s(%s) -> (%s)" name prms (string_of_typ ret_ty))
+        in
+        Log.span dgb_fmt @@ fun () ->
+
+        let ctx = { subst = []; next_id = 0; ctors } in
+        expct ctx local_env body (rigidify ret_ty)
 ;;
 
-let typecheck (decls: program): (scheme Env.t, string * type_error) result =
-  let open Result.Syntax in
+let typecheck (decls: program): scheme Env.t =
   let (env, ctors) = collect_decls decls in
-  let+ _ = result_map (check_decl env ctors) decls in
+  let _ = List.map (check_decl env ctors) decls in
   env
 ;;

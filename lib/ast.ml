@@ -1,4 +1,5 @@
 type typ =
+  | TError
   | Unit | Bool | Int | Float | String
   | TVar of string
   | TApp of string * typ list
@@ -111,3 +112,16 @@ let string_of_error = function
   | Unknown_ctor c ->
       Printf.sprintf "[Unknown constructor] Unknown constructor: '%s'" c
 ;;
+
+let expr_label = function
+  | Let (name, _, _) -> "let " ^ name
+  | Var x -> "var " ^ x
+  | Ctor c -> "ctor " ^ c
+  | App _ -> "app"
+  | Add _ -> "add"
+  | If _ -> "if"
+  | Match _ -> "match"
+  | Fun (p, _, _) -> "fn " ^ p
+  | Field (_, f) -> "." ^ f
+  | RecordLit _ -> "record"
+  | e -> show_expr e

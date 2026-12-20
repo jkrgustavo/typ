@@ -10,38 +10,29 @@ let read_source () =
   | _ -> prerr_endline "usage: typ [FILE]"; exit 2
 ;;
 
-let ast prgm = 
-  let open Result.Syntax in
-  let+ prgm = parse_string prgm in
-  prgm
-  |> List.map Ast.show_decl
-  |> String.concat "\n\n"
-  |> print_endline;
-  print_endline "";
-  prgm
-;;
+let run ?(with_trace = true) src =
+  let with_logs = if with_trace then Log.to_stderr else Log.silent in
+  with_logs @@ fun () ->
+  match parse_string src with
+  | Error e -> Error [e]
+  | Ok prgm ->
+    let (envs_opt, errs) = 
+      Diag.collect ~max_errors:30 (fun () -> Typecheck.typecheck prgm) 
+    in
+    if errs <> [] then
+      Error (List.map (Diag.string_of_item) errs)
+    else 
+      Ok (Eval.run_program prgm)
 
-let typs prgm =
-  let open Result.Syntax in
-  let+ typs = Typecheck.typecheck prgm in
-  typs
-  |> Typecheck.Env.to_list
-  |> List.map (fun (str, sch) -> Printf.sprintf "[%s]\n%s\n" str (Typecheck.show_scheme sch))
-  |> String.concat "\n"
-  |> print_endline
+
 ;;
 
 let () =
   let (src, prgm_src) = read_source () in
   print_endline ("Executing " ^ src ^ "...");
-  match ast prgm_src with
-  | Error e -> Printf.printf "[PARSING ERROR] '%s'" e
-  | Ok expr ->
-      (match typs expr with
-      | Error (s, e) -> Printf.printf "[TYPECHECK ERROR] [%s] '%s'" s (Ast.string_of_error e)
-      | Ok () -> 
-          Typ.Eval.run_program expr
-          |> Typ.Eval.string_of_value
-          |> print_endline)
-  
+  match run prgm_src with
+  | Ok v -> print_endline @@ Eval.string_of_value v
+  | Error e -> 
+      List.iter (print_endline) e;
+      print_endline "Program failed!"
 

@@ -218,7 +218,7 @@ let check_decl (env: scheme Env.t) (ctors: ctor_info Env.t) = function
           env params
         in
 
-        (* DEBUG: *)
+        (* DEBUG *)
         let dgb_fmt = 
           params
           |> List.map (fun (name, typ) -> Printf.sprintf "%s: %s" name (string_of_typ typ))

@@ -82,8 +82,6 @@ lambda_params:
     | groups = nonempty_list(lambda_param_group) { List.concat groups }
 
 lambda_param_group:
-    | x = LIDENT 
-        { [(x, None)] }
     | LPAREN; RPAREN 
         { ["_", Some Unit] }
     | LPAREN; ps = separated_nonempty_list(COMMA, lambda_param); RPAREN 
@@ -149,7 +147,9 @@ unary_expr:
     | e = app_expr { e }
 
 app_expr:
-    | f = app_expr; arg = postfix_expr
+    | f = app_expr; LPAREN; RPAREN
+        { App (f, UnitLit) }
+    | f = app_expr; LPAREN; arg = expr; RPAREN
         { App (f, arg) }
     | f = app_expr; LPAREN; e1 = expr; COMMA; rest = separated_nonempty_list(COMMA, expr); RPAREN
         { curry_app f (e1::rest) }

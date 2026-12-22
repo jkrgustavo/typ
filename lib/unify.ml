@@ -32,23 +32,20 @@ let rec unify (ty1: typ) (ty2: typ) : subst =
   match ty1, ty2 with
   | TError, _ | _, TError -> []
   | TVar a, TVar b when a = b -> []
-  | TVar a, t | t, TVar a ->
-      if occurs a t then ( 
-        Diag.error (Infinite_type (a, t));
-        [(a, TError)]
-      ) else [(a, t)]
   | TRigid a, TRigid b when a = b -> []
-  | TApp (n1, args1), TApp (n2, args2) when n1 = n2 ->
-      if List.length args1 <> List.length args2 then 
-        mismatch () 
-      else
-        unify_list args1 args2
+  | TVar a, t | t, TVar a ->
+      (match occurs a t with
+      | true -> Diag.error (Infinite_type (a, t)); [(a, TError)]
+      | false -> [(a, t)])
+  | TApp (n1, args1), TApp (n2, args2) 
+    when n1 = n2 && List.length args1 = List.length args2 ->
+      unify_list args1 args2
   | Arrow (p1, r1), Arrow (p2, r2) ->
       unify_list [p1; r1] [p2; r2]
   | Record lst1, Record lst2 ->
       unify_records ~mismatch:(fun () -> ignore (mismatch ())) lst1 lst2
   | Bool, Bool | Int, Int | Float, Float | String, String | Unit, Unit -> []
-  | (expected, actual) -> Diag.error (Type_mismatch { expected; actual }); []
+  | _ -> mismatch ()
 
 and unify_list (ts1: typ list) (ts2: typ list): subst =
   List.fold_left2

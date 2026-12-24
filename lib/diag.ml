@@ -12,7 +12,7 @@ let string_of_item item =
     |> String.concat "\n"
   in
   let err = Ast.string_of_error item.error in
-  context ^ " " ^ err
+  context ^ "\n\t" ^ err
 ;;
 
 type _ Effect.t += Emit : item -> unit Effect.t

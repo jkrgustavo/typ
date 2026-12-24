@@ -1,0 +1,3 @@
+// `a` is never declared, so f could claim to return anything.
+fn f() -> a = 5
+fn main() -> String = f()

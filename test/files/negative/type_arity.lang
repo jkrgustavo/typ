@@ -1,0 +1,4 @@
+// Opt takes one type argument, not two.
+type Opt<a> = None | Some(a)
+fn f(o: Opt<Int, Int>) -> Int = 1
+fn main() -> Int = 1

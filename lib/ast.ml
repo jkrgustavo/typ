@@ -65,6 +65,8 @@ type type_error =
   | Infinite_type of string * typ
   | Arity_mismatch of { expected: int; actual: int }
   | Unknown_ctor of string
+  | Unknown_type of typ
+  | Undeclared_type_var of typ
 [@@deriving show { with_path = false }]
 
 let rec string_of_typ = function
@@ -118,6 +120,10 @@ let string_of_error = function
       Printf.sprintf "[Arity_mismatch] Expected %d args, got %d args" expected actual
   | Unknown_ctor c ->
       Printf.sprintf "[Unknown constructor] Unknown constructor: '%s'" c
+  | Unknown_type t ->
+      Printf.sprintf "[Unknown type] Unknown type: '%s'" (string_of_typ t)
+  | Undeclared_type_var t -> 
+      Printf.sprintf "[Undeclared type var] Undeclared type var '%s'" @@ string_of_typ t
 ;;
 
 let expr_label = function

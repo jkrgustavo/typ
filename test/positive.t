@@ -4,7 +4,7 @@ matching. Should typecheck, parse, and evaluate to (35, 5, 21, 1).
   $ typ files/tuples.lang
   Executing files/tuples.lang...
   > type Option<a>
-    | Some(a)
+    | Some((TVar "a"))
     | None()
   
   > fn add_one(x: Int) -> (Int)
@@ -175,11 +175,11 @@ and match should all typecheck. Running it should eval to Some(Pair(true, 47)).
   $ typ files/positive.lang
   Executing files/positive.lang...
   > type Option<a>
-    | Some(a)
+    | Some((TVar "a"))
     | None()
   
   > type Pair<a, b>
-    | Pair(a, b)
+    | Pair((TVar "a"), (TVar "b"))
   
   > fn id(x: a) -> (a)
     > var x

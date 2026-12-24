@@ -198,6 +198,8 @@ let run_program (ast: Ast.program) =
             top_env := Env.add name (fn_decl top_env params body) !top_env)
       ast;
   match Env.find_opt "main" !top_env with
-  | Some (VClosure _) -> eval !top_env ctx (App (Var "main", UnitLit))
+  | Some (VClosure { param; _ }) -> 
+      if param <> "_" then failwith "'main' cannot take any parameters" 
+      else eval !top_env ctx (App (Var "main", UnitLit))
   | _ -> failwith "No entrypoint 'main' found"
 ;;

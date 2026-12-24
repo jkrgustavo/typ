@@ -1,0 +1,3 @@
+// Box has no type parameters, so `t` is undeclared.
+type Box = B(t)
+fn main() -> Int = 1

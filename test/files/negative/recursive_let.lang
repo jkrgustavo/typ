@@ -1,0 +1,4 @@
+// x isn't in scope inside its own definition.
+fn main() -> Int =
+  let x: Int = x + 1;
+  x

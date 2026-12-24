@@ -9,6 +9,7 @@ type value =
   | VBool of bool
   | VString of string
   | VRecord of (string * value) list
+  | VTuple of value list
   | VVariant of string * value list (* finished val, Some("hi") *)
   | VClosure of {
       param: string;
@@ -32,6 +33,11 @@ let rec string_of_value = function
       |> List.map (fun (k, v) -> Printf.sprintf "%s: %s" k (string_of_value v))
       |> String.concat ", "
       |> Printf.sprintf "{ %s }"
+  | VTuple vals ->
+      List.map string_of_value vals
+      |> String.concat ", "
+      |> Printf.sprintf "(%s)"
+
   | VVariant (name, []) -> name
   | VVariant (name, args) ->
       args
@@ -76,6 +82,13 @@ let rec match_pattern pattern value =
   | PBool a, VBool b when a = b -> Some []
   | PString a, VString b when a = b -> Some []
   | PVar name, v -> Some [(name, v)]
+  | PTuple pats, VTuple vals when List.length pats = List.length vals ->
+      List.fold_left2
+        (fun acc pat v ->
+          match acc, match_pattern pat v with
+          | Some acc, Some binds -> Some (acc @ binds)
+          | _ -> None)
+        (Some []) pats vals
   | PCtor (c1, pats), VVariant (c2, vals) 
     when c1 = c2 && List.length pats = List.length vals ->
       List.fold_left2 
@@ -100,10 +113,10 @@ let rec eval (env: value Env.t) (ctx: ctx) (expr: expr) =
       | VBool true -> eval env ctx then_e
       | VBool false -> eval env ctx else_e
       | _ -> failwith "Internal Error, non-bool used as a condition")
-  | Let (name, e1, e2) ->
+  | Let (name, _, e1, e2) ->
       let v1 = eval env ctx e1 in
       eval (Env.add name v1 env) ctx e2
-  | LetRec (name, e1, _, e2) -> 
+  | LetRec (name, _, e1, e2) -> 
       let v1 = eval env ctx e1 in
       let v1 =
         match v1 with
@@ -142,6 +155,8 @@ let rec eval (env: value Env.t) (ctx: ctx) (expr: expr) =
       | _ -> failwith "Arity can't be less than zero")
   | RecordLit fields ->
       VRecord (List.map (fun (f_name, f_expr) -> (f_name, eval env ctx f_expr)) fields)
+  | TupleLit vals ->
+      VTuple (List.map (eval env ctx) vals)
   | Fun (param, _, body) -> VClosure { param; body; env = ref env }
   | Field (expr, f_name) -> 
       (match eval env ctx expr with

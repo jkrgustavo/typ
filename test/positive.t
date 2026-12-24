@@ -1,3 +1,174 @@
+Uses tuples with both values and expressions, as arguments to functions, and for pattern
+matching. Should typecheck, parse, and evaluate to (35, 5, 21, 1).
+
+  $ typ files/tuples.lang
+  Executing files/tuples.lang...
+  > type Option<a>
+    | Some(a)
+    | None()
+  
+  > fn add_one(x: Int) -> (Int)
+    > add
+      > var x
+        => Int
+      > (IntLit 1)
+        => Int
+      => Int
+  > fn apply(f: a -> b, x: a) -> (b)
+    > app
+      > var f
+        => a -> b
+      > var x
+        => a
+      => b
+  > fn demo(flag: Bool, opt: Option<Int>) -> (Int)
+    > let pt
+      > record
+        > (IntLit 10)
+          => Int
+        > (IntLit 20)
+          => Int
+        => { x: Int, y: Int }
+      > let inc
+        > fn n
+          > add
+            > var n
+              => ?t0
+            > .x
+              > var pt
+                => { x: Int, y: Int }
+              => Int
+            => Int
+          => Int -> Int
+        > let pair
+          > tuple
+            > .y
+              > var pt
+                => { x: Int, y: Int }
+              => Int
+            > var flag
+              => Bool
+            => (Int, Bool)
+          > let bonus
+            > match
+              > var pair
+                => (Int, Bool)
+              > var y
+                => Int
+              > (IntLit 0)
+                => Int
+              => Int
+            > match
+              > tuple
+                > var opt
+                  => Option<Int>
+                > var flag
+                  => Bool
+                => (Option<Int>, Bool)
+              > add
+                > app
+                  > app
+                    > var apply
+                      => (?t10 -> ?t11) -> ?t10 -> ?t11
+                    > var inc
+                      => Int -> Int
+                    => Int -> Int
+                  > var v
+                    => Int
+                  => Int
+                > var bonus
+                  => Int
+                => Int
+              > let base
+                > (IntLit 0)
+                  => Int
+                > add
+                  > var base
+                    => Int
+                  > var v
+                    => Int
+                  => Int
+                => Int
+              > app
+                > var add_one
+                  => Int -> Int
+                > var bonus
+                  => Int
+                => Int
+              => Int
+            => Int
+          => Int
+        => Int
+      => Int
+  > fn main(_: Unit) -> ((Int, Int, Int, Int))
+    > let one
+      > app
+        > app
+          > var demo
+            => Bool -> Option<Int> -> Int
+          > (BoolLit true)
+            => Bool
+          => Option<Int> -> Int
+        > app
+          > ctor Some
+            => ?t1 -> Option<?t1>
+          > (IntLit 5)
+            => Int
+          => Option<Int>
+        => Int
+      > let two
+        > app
+          > app
+            > var demo
+              => Bool -> Option<Int> -> Int
+            > (BoolLit false)
+              => Bool
+            => Option<Int> -> Int
+          > app
+            > ctor Some
+              => ?t5 -> Option<?t5>
+            > (IntLit 5)
+              => Int
+            => Option<Int>
+          => Int
+        > let three
+          > app
+            > app
+              > var demo
+                => Bool -> Option<Int> -> Int
+              > (BoolLit true)
+                => Bool
+              => Option<Int> -> Int
+            > ctor None
+              => Option<?t9>
+            => Int
+          > let four
+            > app
+              > app
+                > var demo
+                  => Bool -> Option<Int> -> Int
+                > (BoolLit false)
+                  => Bool
+                => Option<Int> -> Int
+              > ctor None
+                => Option<?t12>
+              => Int
+            > tuple
+              > var one
+                => Int
+              > var two
+                => Int
+              > var three
+                => Int
+              > var four
+                => Int
+              => (Int, Int, Int, Int)
+            => (Int, Int, Int, Int)
+          => (Int, Int, Int, Int)
+        => (Int, Int, Int, Int)
+      => (Int, Int, Int, Int)
+  (35, 5, 21, 1)
+
 The big one. Type decls, generics, currying, partial app, mutual recursion, records, lambdas,
 and match should all typecheck. Running it should eval to Some(Pair(true, 47)).
 

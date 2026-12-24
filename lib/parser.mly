@@ -10,11 +10,6 @@
     | ("String", []) -> String
     | _              -> TApp (name, args)
 
-  let curry_arrow params ret =
-    match params with
-    | [] -> Arrow (Unit, ret)
-    | _ -> List.fold_right (fun p acc -> Arrow (p, acc)) params ret
-
   let curry_fun params body =
     match params with
     | [] -> Fun ("_", Some Unit, body)
@@ -96,18 +91,18 @@ typ:
         { TVar v }
     | t1 = typ; ARROW; t2 = typ
         { Arrow (t1, t2) }
-    | LPAREN; RPAREN; ARROW; ret = typ
-        { Arrow (Unit, ret) }
-    | LPAREN; t1 = typ; COMMA; rest = separated_nonempty_list(COMMA, typ); RPAREN; ARROW; ret = typ
-        { curry_arrow (t1 :: rest) ret }
+    | LPAREN; RPAREN
+        { Unit }
+    | LPAREN; t1 = typ; COMMA; rest = separated_nonempty_list(COMMA, typ); RPAREN
+        { Tuple (t1 :: rest) }
     | LBRACE; fields = separated_nonempty_list(COMMA, typed_param); RBRACE
         { Record fields }
     | LPAREN; t = typ; RPAREN
         { t }
 
 body:
-    | LET; name = LIDENT; _annot = option(preceded(COLON, typ)); EQ; value = expr; SEMI; body = body 
-        { Let (name, value, body) }
+    | LET; name = LIDENT; annot = option(preceded(COLON, typ)); EQ; value = expr; SEMI; body = body 
+        { Let (name, annot, value, body) }
     | e = expr 
         { e }
 
@@ -136,6 +131,9 @@ pattern:
     | s = STRING        { PString s }
     | v = LIDENT        { PVar v }
     | c = UIDENT        { PCtor (c, []) }
+    | LPAREN; p = pattern; RPAREN { p }
+    | LPAREN; p1 = pattern; COMMA; rest = separated_nonempty_list(COMMA, pattern); RPAREN
+        { PTuple (p1 :: rest) }
     | c = UIDENT; LPAREN; args = separated_nonempty_list(COMMA, pattern); RPAREN
         { PCtor (c, args) }
 
@@ -171,6 +169,8 @@ atom:
     | x = LIDENT                { Var x }
     | c = UIDENT                { Ctor c }
     | LPAREN; e = expr; RPAREN  { e }
+    | LPAREN; e1 = expr; COMMA; rest = separated_nonempty_list(COMMA, expr); RPAREN
+        { TupleLit (e1 :: rest) }
     | LBRACE; fields = separated_nonempty_list(COMMA, record_field); RBRACE  
         { RecordLit fields }
     | LBRACE; b = body; RBRACE

@@ -1,0 +1,38 @@
+type Option<a> =
+  | Some(a)
+  | None
+;;
+
+fn add_one(x: Int) -> Int =
+  x + 1
+;;
+
+fn apply<a, b>(f: a -> b, x: a) -> b =
+  f(x)
+;;
+
+fn demo(flag: Bool, opt: Option<Int>) -> Int =
+  let pt: { x: Int, y: Int } = { x: 10, y: 20 };
+  let inc = fn(n) => n + pt.x;
+  let pair = (pt.y, flag);
+  let bonus =
+    match pair with
+    | (y, true) => y
+    | (_, false) => 0;
+
+  match (opt, flag) with
+  | (Some(v), true) => apply(inc, v) + bonus
+  | (Some(v), false) => {
+      let base = 0;
+      base + v
+    }
+  | (None, _) => add_one(bonus)
+;;
+
+fn main() -> (Int, Int, Int, Int) =
+  let one = demo(true, Some(5));
+  let two = demo(false, Some(5));
+  let three = demo(true, None);
+  let four = demo(false, None);
+  (one, two, three, four)
+;;

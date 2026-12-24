@@ -57,7 +57,7 @@ let field_duplicates lst =
   Hashtbl.to_seq_keys dups |> List.of_seq
 ;;
 
-let rec check_pattern (ctx: ctx) (env: scheme Env.t) (pattern: pattern) (expected: typ): scheme Env.t =
+let rec check_pattern ctx (env: scheme Env.t) (pattern: pattern) (expected: typ): scheme Env.t =
   match pattern with
   | PUnit -> unify_in ctx expected Unit; env
   | PInt _ -> unify_in ctx expected Int; env
@@ -66,19 +66,24 @@ let rec check_pattern (ctx: ctx) (env: scheme Env.t) (pattern: pattern) (expecte
   | PWild -> env
   | PVar name ->
       Env.add name (mono (resolve ctx expected)) env
+  | PTuple subpats ->
+      let elm_tys = List.map (fun _ -> fresh_tvar ctx) subpats in
+      unify_in ctx expected (Tuple elm_tys);
+      List.fold_left2
+        (fun acc_env pat ty -> check_pattern ctx acc_env pat (resolve ctx ty))
+        env subpats elm_tys
   | PCtor (name, subpats) ->
       (match Env.find_opt name ctx.ctors with
-      | None -> Diag.error (Unknown_ctor name); env
+      | None -> Diag.error (Unknown_ctor name); Env.add name (mono TError) env
       | Some info ->
           let (arg_typs, ret_typ) = instantiate_ctor ctx info in
-          if List.length subpats <> List.length arg_typs then (
-            Diag.error (Arity_mismatch { expected = List.length arg_typs; actual = List.length subpats }); env
-          ) else (
+          if List.length subpats <> List.length arg_typs then 
+            (let (exp, act) = (List.length arg_typs, List.length subpats) in
+            Diag.error (Arity_mismatch { expected = exp; actual = act }); env) 
+          else (
             unify_in ctx expected ret_typ;
             List.fold_left2
-              (fun acc_res pat ty ->
-                let e = acc_res in 
-                check_pattern ctx e pat ty)
+              (fun acc_res pat ty -> check_pattern ctx acc_res pat ty)
               env subpats arg_typs))
 ;;
 
@@ -95,6 +100,8 @@ let rec infer (ctx: ctx) (env: scheme Env.t) (expr: expr): typ =
       (match Env.find_opt name env with
       | Some scheme -> instantiate ctx scheme
       | None -> Diag.error (Unbound_var name); TError)
+  | TupleLit vals -> 
+      Tuple (List.map (fun v -> infer ctx env v) vals)
   | Add (e1, e2) -> 
       expct ctx env e1 Int;
       expct ctx env e2 Int;
@@ -105,10 +112,15 @@ let rec infer (ctx: ctx) (env: scheme Env.t) (expr: expr): typ =
       | Some info ->
           let (arg_typs, ret_typ) = instantiate_ctor ctx info in
           List.fold_right (fun a acc -> Arrow (a, acc)) arg_typs ret_typ)
-  | Let (name, e1, e2) ->
-      let t1 = infer ctx env e1 in
+  | Let (name, t1_opt, e1, e2) ->
+      let t1 = 
+        match t1_opt with
+        | Some t -> expct ctx (Env.add name (mono t) env) e1 t; t
+        | None -> infer ctx env e1
+      in
+      (* let t1 = infer ctx env e1 in *)
       infer ctx (Env.add name (mono t1) env) e2
-  | LetRec (name, e1, t1, e2) -> 
+  | LetRec (name, t1, e1, e2) -> 
       expct ctx (Env.add name (mono t1) env) e1 t1;
       infer ctx (Env.add name (mono t1) env) e2
   | If (cond, then_e, else_e) ->

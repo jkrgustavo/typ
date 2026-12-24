@@ -9,6 +9,7 @@ let rec occurs (name: string) = function
   | TRigid _ -> false
   | Arrow (param, return) -> occurs name param || occurs name return
   | Record flds -> List.exists (fun (_, ty) -> occurs name ty) flds
+  | Tuple lst -> List.exists (fun ty -> occurs name ty) lst
   | Unit | Bool | Int | Float | String | TError -> false
 ;;
 
@@ -21,7 +22,8 @@ let rec apply_subst (subs: (string * typ) list) = function
   | Arrow (param, return) ->
       Arrow (apply_subst subs param, apply_subst subs return)
   | Record lst -> Record (List.map (fun (fn, fty) -> (fn, apply_subst subs fty)) lst)
-  | t -> t
+  | Tuple vals -> Tuple (List.map (fun v -> apply_subst subs v) vals)
+  | (TError | Unit | Float | Int | Bool | String | TRigid _) as t -> t
 
 and compose (s1: subst) (s2: subst) : subst =
   List.map (fun (name, ty) -> (name, apply_subst s2 ty)) s1 @ s2
@@ -30,21 +32,24 @@ and compose (s1: subst) (s2: subst) : subst =
 let rec unify (ty1: typ) (ty2: typ) : subst =
   let mismatch () = Diag.error (Type_mismatch { expected = ty1; actual = ty2 }); [] in
   match ty1, ty2 with
-  | TError, _ | _, TError -> []
   | TVar a, TVar b when a = b -> []
   | TRigid a, TRigid b when a = b -> []
   | TVar a, t | t, TVar a ->
       (match occurs a t with
       | true -> Diag.error (Infinite_type (a, t)); [(a, TError)]
       | false -> [(a, t)])
-  | TApp (n1, args1), TApp (n2, args2) 
-    when n1 = n2 && List.length args1 = List.length args2 ->
-      unify_list args1 args2
+  | TApp (n1, args1), TApp (n2, args2) when n1 = n2 ->
+      if List.length args1 <> List.length args2 then mismatch ()
+      else unify_list args1 args2
+  | Tuple vs1, Tuple vs2 ->
+      if List.length vs1 <> List.length vs2 then mismatch ()
+      else unify_list vs1 vs2
   | Arrow (p1, r1), Arrow (p2, r2) ->
       unify_list [p1; r1] [p2; r2]
   | Record lst1, Record lst2 ->
       unify_records ~mismatch:(fun () -> ignore (mismatch ())) lst1 lst2
   | Bool, Bool | Int, Int | Float, Float | String, String | Unit, Unit -> []
+  | TError, _ | _, TError -> []
   | _ -> mismatch ()
 
 and unify_list (ts1: typ list) (ts2: typ list): subst =

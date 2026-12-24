@@ -1,5 +1,5 @@
 (lang dune 3.18)
-(using menhir 2.1)
+(using menhir 3.0)
 
 (name typ)
 

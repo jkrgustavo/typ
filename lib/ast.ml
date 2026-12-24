@@ -6,6 +6,7 @@ type typ =
   | TRigid of string
   | Arrow of typ * typ 
   | Record of (string * typ) list
+  | Tuple of typ list
 [@@deriving show { with_path = false }]
 
 type pattern =
@@ -13,6 +14,7 @@ type pattern =
   | PWild
   | PVar of string
   | PCtor of string * pattern list
+  | PTuple of pattern list
 [@@deriving show { with_path = false }]
 
 type expr =
@@ -22,11 +24,12 @@ type expr =
   | BoolLit of bool
   | StringLit of string
   | RecordLit of (string * expr) list
+  | TupleLit of expr list
   | Var of string
   | Ctor of string
   | Add of expr * expr
-  | Let of string * expr * expr
-  | LetRec of string * expr * typ * expr
+  | Let of string * typ option * expr * expr
+  | LetRec of string * typ * expr * expr
   | If of expr * expr * expr
   | Match of expr * (pattern * expr) list
   | App of expr * expr
@@ -79,6 +82,10 @@ let rec string_of_typ = function
       List.map (fun (name, typ) -> name ^ ": " ^ (string_of_typ typ)) lst
       |> String.concat ", "
       |> Printf.sprintf "{ %s }"
+  | Tuple lst ->
+      List.map string_of_typ lst
+      |> String.concat ", "
+      |> Printf.sprintf "(%s)"
   | t -> show_typ t
 ;;
 
@@ -114,7 +121,7 @@ let string_of_error = function
 ;;
 
 let expr_label = function
-  | Let (name, _, _) -> "let " ^ name
+  | Let (name, _, _, _) -> "let " ^ name
   | Var x -> "var " ^ x
   | Ctor c -> "ctor " ^ c
   | App _ -> "app"
@@ -124,4 +131,5 @@ let expr_label = function
   | Fun (p, _, _) -> "fn " ^ p
   | Field (_, f) -> "." ^ f
   | RecordLit _ -> "record"
+  | TupleLit _ -> "tuple"
   | e -> show_expr e

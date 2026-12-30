@@ -1,4 +1,4 @@
-[@@@warning "-26-27-32-37"]
+(* [@@@warning "-26-27-32-37"] *)
 
 open Typ
 open Parse
@@ -16,7 +16,7 @@ let run ?(with_trace = true) src =
   match parse_string src with
   | Error e -> Error [e]
   | Ok prgm ->
-    let (envs_opt, errs) = 
+    let (_, errs) = 
       Diag.collect ~max_errors:30 (fun () -> Typecheck.typecheck prgm) 
     in
     if errs <> [] then

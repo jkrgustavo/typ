@@ -1,23 +1,6 @@
 open Ast
 open Utils
-
-module Env = Map.Make (String)
-
-type scheme = { 
-  vars: string list; 
-  ty: typ 
-} [@@deriving show { with_path = false }]
-
-type ctor_info = {
-  type_params: string list;
-  arg_typs: typ list;
-  ret_typ: typ;
-} [@@deriving show { with_path = false }]
-
-type type_info = {
-  params: string list;
-  variants: (string * typ list) list;
-} [@@deriving show { with_path = false }]
+open Ty_env
 
 type ctx = {
   mutable subst: Unify.subst;
@@ -26,6 +9,15 @@ type ctx = {
   typs: type_info Env.t;
   rigid_sub: Unify.subst;
 } 
+
+let rec has_error = function
+  | TError -> true
+  | Unit | Bool | Int | Float | String | TVar _ | TRigid _ -> false
+  | TApp (_, args) -> List.exists has_error args
+  | Arrow (param, ret) -> (has_error param) || (has_error ret)
+  | Record (flds) -> List.exists (fun (_, t) -> has_error t) flds
+  | Tuple vals -> List.exists has_error vals
+;;
 
 let fresh_tvar ctx =
   let id = ctx.next_id in
@@ -170,14 +162,26 @@ let rec infer (ctx: ctx) (env: scheme Env.t) (expr: expr): typ =
       expct ctx env else_e ty;
       resolve ctx ty
   | Match (scrut, arms) ->
-      let scrut_ty = infer ctx env scrut in
+      let (scrut_ty, scrut_err) = Diag.observe @@ fun () -> infer ctx env scrut in
+      let pat_err = ref scrut_err in
       let resulting_ty = fresh_tvar ctx in
         List.iter
           (fun (pat, rhs) ->
-            let env' = check_pattern ctx env pat scrut_ty in
+            let (env', had_err) = 
+              Diag.observe @@ fun () ->  check_pattern ctx env pat scrut_ty 
+            in
+            if had_err then pat_err := true;
             let arm_ty = infer ctx env' rhs in
             unify_in ctx resulting_ty arm_ty)
           arms;
+      let scrut_ty =  resolve ctx scrut_ty in
+      if not !pat_err && not (has_error scrut_ty) then (
+        let (missing, redundant) = Exhaust.check ctx.typs scrut_ty (List.map fst arms) in
+        if not (List.is_empty missing) then 
+          Diag.error (Non_exhaustive_match { scrutinee = scrut_ty; missing });
+        if not (List.is_empty redundant) then
+          Diag.error (Redundant_pattern { scrutinee = scrut_ty; redundant });
+      );
       resolve ctx resulting_ty
   | Fun (name, annot, body) -> 
       let param_ty = match annot with
@@ -226,7 +230,7 @@ and expct ctx env expr expected =
 ;;
 
 let collect_decls (decls: program): scheme Env.t * ctor_info Env.t * type_info Env.t =
-  List.fold_left
+  let (env, ctors, typs) = List.fold_left
     (fun (env, ctors, typs) decl ->
       match decl with
       | TypeDecl { name; params; variants } ->
@@ -250,26 +254,29 @@ let collect_decls (decls: program): scheme Env.t * ctor_info Env.t * type_info E
           (Env.add name scheme env, ctors, typs)
     )
     (Env.empty, Env.empty, Env.empty) decls
+  in
+  (env, ctors, typs)
 ;;
 
 let check_decl (env: scheme Env.t) (ctors: ctor_info Env.t) (typs: type_info Env.t) decl = 
   match decl with
-  | TypeDecl { name; params; variants } ->
-      let rigid_sub = List.map (fun v -> (v, TRigid v)) params in
+  | TypeDecl { name; params = _params; variants = _variants } ->
+      let rigid_sub = List.map (fun v -> (v, TRigid v)) _params in
       let rigidify = Unify.apply_subst rigid_sub in
       Diag.with_context (Printf.sprintf "type declaration '%s'" name) @@ fun () ->
-      List.iter 
+      let _checked = List.iter 
         (fun (vname, vty) ->  
           Diag.with_context (Printf.sprintf "constructor '%s'" vname) @@ fun () ->
           List.iter (fun t -> ignore @@ verify_type typs @@ rigidify t) vty)
-        variants;
+        _variants
+      in
 
       (* DEBUG *)
-      variants
+      _variants
       |> List.map (fun (name, tys) -> (name, (List.map (show_typ) tys)))
       |> List.map (fun (name, tys) -> Printf.sprintf "  | %s(%s)" name (String.concat ", " tys))
       |> String.concat "\n"
-      |> (fun varians -> Printf.sprintf "> type %s<%s>\n%s\n" name (String.concat ", " params) varians)
+      |> (fun varians -> Printf.sprintf "> type %s<%s>\n%s\n" name (String.concat ", " _params) varians)
       |> (Log.debug "%s")
   | FnDecl { name; type_params; params; ret_ty; body } ->
       Diag.with_context (Printf.sprintf "fn '%s'" name) @@ fun () ->

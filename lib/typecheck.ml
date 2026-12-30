@@ -229,34 +229,42 @@ and expct ctx env expr expected =
   unify_in ctx expected actual
 ;;
 
-let collect_decls (decls: program): scheme Env.t * ctor_info Env.t * type_info Env.t =
-  let (env, ctors, typs) = List.fold_left
+let collect_decls (decls : program) : scheme Env.t * ctor_info Env.t * type_info Env.t =
+  List.fold_left
     (fun (env, ctors, typs) decl ->
       match decl with
       | TypeDecl { name; params; variants } ->
-          let typs' = Env.add name { params; variants } typs in
-          let ret_typ = TApp (name, List.map (fun p -> TVar p) params) in
-          let ctors' =
-            List.fold_left
-              (fun acc (vname, arg_typs) ->
-                Env.add vname { type_params = params; arg_typs; ret_typ } acc)
-              ctors variants
-          in
-          (env, ctors', typs')
-      | FnDecl { name; type_params; params; ret_ty; _ } -> 
-          let param_tys =
-            match params with
-            | [] -> [Unit]
-            | _ -> List.map snd params
-          in
-          let fn_ty = List.fold_right (fun p acc -> Arrow (p, acc)) param_tys ret_ty in
-          let scheme = { vars = type_params; ty = fn_ty } in
-          (Env.add name scheme env, ctors, typs)
-    )
+          if Env.mem name typs then (
+            Diag.error (Duplicate_definition name);
+            (env, ctors, typs))
+          else
+            let typs' = Env.add name { params; variants } typs in
+            let ret_typ = TApp (name, List.map (fun p -> TVar p) params) in
+            let ctors' =
+              List.fold_left
+                (fun acc (vname, arg_typs) ->
+                  if Env.mem vname acc then (
+                    Diag.error (Duplicate_definition vname);
+                    acc)
+                  else
+                    Env.add vname { type_params = params; arg_typs; ret_typ } acc)
+                ctors variants
+            in
+            (env, ctors', typs')
+      | FnDecl { name; type_params; params; ret_ty; _ } ->
+          if Env.mem name env then (
+            Diag.error (Duplicate_definition name);
+            (env, ctors, typs))
+          else
+            let param_tys =
+              match params with
+              | [] -> [Unit]
+              | _ -> List.map snd params
+            in
+            let fn_ty = List.fold_right (fun p acc -> Arrow (p, acc)) param_tys ret_ty in
+            let scheme = { vars = type_params; ty = fn_ty } in
+            (Env.add name scheme env, ctors, typs))
     (Env.empty, Env.empty, Env.empty) decls
-  in
-  (env, ctors, typs)
-;;
 
 let check_decl (env: scheme Env.t) (ctors: ctor_info Env.t) (typs: type_info Env.t) decl = 
   match decl with

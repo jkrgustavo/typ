@@ -114,29 +114,37 @@ let rec usefulness (ctx: ctx) (typs: typ list) (matrix: matrix): arm list =
         ctx.useful_arms <- (first_idx)::ctx.useful_arms;
       []
   | arms, (col_typ::rest_typs) ->
-      let present_ctors = collect_ctors (List.map (fun (_, arm) -> List.hd arm) matrix) in
-      let spec_list = 
-        match all_ctors_of_type ctx col_typ with
-        | None -> List.map (fun c -> (c, [])) present_ctors @ [(CMissing [], [])]
-        | Some possible_ctors ->
-          let (present, missing) = 
-            List.partition 
-              (fun (ctor, _) -> List.exists (equal_ctor ctor) present_ctors) 
-              possible_ctors
-          in
-          if List.is_empty missing then present
-          else
-            let missing_shapes = List.map (fun (c, typs) -> (c, List.length typs)) missing in
-            present @ [(CMissing missing_shapes, [])]
-      in
-      List.concat_map
-        (fun (ctor, arg_typs) ->
-          let arity = List.length arg_typs in
-          arms
-          |> specialize ctor arity
-          |> usefulness ctx (arg_typs @ rest_typs)
-          |> unspecialize ctor arity)
-        spec_list
+      let column = List.map (fun (_, arm) -> List.hd arm) arms in
+      let wildvars = List.for_all (function PWild | PVar _ -> true | _ -> false) column in
+      if wildvars then
+        arms
+        |> List.map (fun (i, arm) -> (i, List.drop 1 arm))
+        |> usefulness ctx rest_typs
+        |> unspecialize (CMissing []) 0
+      else
+        let present_ctors = collect_ctors column in
+        let spec_list = 
+          match all_ctors_of_type ctx col_typ with
+          | None -> List.map (fun c -> (c, [])) present_ctors @ [(CMissing [], [])]
+          | Some possible_ctors ->
+            let (present, missing) = 
+              List.partition 
+                (fun (ctor, _) -> List.exists (equal_ctor ctor) present_ctors) 
+                possible_ctors
+            in
+            if List.is_empty missing then present
+            else
+              let missing_shapes = List.map (fun (c, typs) -> (c, List.length typs)) missing in
+              present @ [(CMissing missing_shapes, [])]
+        in
+        List.concat_map
+          (fun (ctor, arg_typs) ->
+            let arity = List.length arg_typs in
+            arms
+            |> specialize ctor arity
+            |> usefulness ctx (arg_typs @ rest_typs)
+            |> unspecialize ctor arity)
+          spec_list
 ;;
 
 let check (typs: type_info Env.t) (scrut_typ: typ) (patts: pattern list) =
@@ -149,5 +157,9 @@ let check (typs: type_info Env.t) (scrut_typ: typ) (patts: pattern list) =
     |> List.filter (fun (i, _) -> not (List.mem i ctx.useful_arms) )
     |> List.map (fun (_, pat) -> pat)
   in
+  if not (List.is_empty missing) then 
+    Diag.error (Non_exhaustive_match { scrutinee = scrut_typ; missing });
+  if not (List.is_empty redundant) then
+    Diag.error (Redundant_pattern { scrutinee = scrut_typ; redundant });
   (missing, redundant)
 ;;

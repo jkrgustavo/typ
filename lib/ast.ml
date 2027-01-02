@@ -81,10 +81,13 @@ let rec string_of_pattern = function
   | PWild -> "_"
   | PInt i -> string_of_int i
   | PBool b -> string_of_bool b
-  | PString s -> "'" ^ s ^ "'"
+  | PString s -> s
   | PVar v -> v
   | PTuple vals-> Printf.sprintf "(%s)" (List.map string_of_pattern vals |> String.concat ", ")
-  | PCtor (name, args) -> Printf.sprintf "%s(%s)" name (List.map string_of_pattern args |> String.concat ", ")
+  | PCtor (name, args) when List.length args = 0 -> Printf.sprintf "%s" name
+  | PCtor (name, args)-> 
+      Printf.sprintf "%s(%s)" 
+        name (List.map string_of_pattern args |> String.concat ", ")
 
 let expr_label = function
   | Let (name, _, _, _) -> "let " ^ name

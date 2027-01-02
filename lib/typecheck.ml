@@ -5,6 +5,7 @@ open Ty_env
 type ctx = {
   mutable subst: Unify.subst;
   mutable next_id: int;
+  (* TODO: Make these a seperate struct when refactoring the declaration passes *)
   ctors: ctor_info Env.t;
   typs: type_info Env.t;
   rigid_sub: Unify.subst;
@@ -45,16 +46,6 @@ let unify_in ctx expected actual =
   ctx.subst <- Unify.compose ctx.subst s
 ;;
 
-let field_duplicates lst =
-  let seen = Hashtbl.create (List.length lst) in
-  let dups = Hashtbl.create 16 in
-  List.iter
-    (fun (name, _) ->
-      if Hashtbl.mem seen name then Hashtbl.replace dups name ()
-      else Hashtbl.replace seen name ())
-    lst;
-  Hashtbl.to_seq_keys dups |> List.of_seq
-;;
 
 let rec verify_type (typs: type_info Env.t) (typ: typ) =
   let invalid t = Diag.error (Undeclared_type_var t); TError in
@@ -175,13 +166,8 @@ let rec infer (ctx: ctx) (env: scheme Env.t) (expr: expr): typ =
             unify_in ctx resulting_ty arm_ty)
           arms;
       let scrut_ty =  resolve ctx scrut_ty in
-      if not !pat_err && not (has_error scrut_ty) then (
-        let (missing, redundant) = Exhaust.check ctx.typs scrut_ty (List.map fst arms) in
-        if not (List.is_empty missing) then 
-          Diag.error (Non_exhaustive_match { scrutinee = scrut_ty; missing });
-        if not (List.is_empty redundant) then
-          Diag.error (Redundant_pattern { scrutinee = scrut_ty; redundant });
-      );
+      if not !pat_err && not (has_error scrut_ty) then 
+        ignore @@ Exhaust.check ctx.typs scrut_ty (List.map fst arms);
       resolve ctx resulting_ty
   | Fun (name, annot, body) -> 
       let param_ty = match annot with
@@ -268,24 +254,47 @@ let collect_decls (decls : program) : scheme Env.t * ctor_info Env.t * type_info
 
 let check_decl (env: scheme Env.t) (ctors: ctor_info Env.t) (typs: type_info Env.t) decl = 
   match decl with
-  | TypeDecl { name; params = _params; variants = _variants } ->
-      let rigid_sub = List.map (fun v -> (v, TRigid v)) _params in
+  | TypeDecl { name; params; variants } ->
+      let rigid_sub = List.map (fun v -> (v, TRigid v)) params in
       let rigidify = Unify.apply_subst rigid_sub in
+      let check_arg ty =
+        let checked = verify_type typs (rigidify ty) in
+        if has_error checked then TError
+        else ty
+      in
       Diag.with_context (Printf.sprintf "type declaration '%s'" name) @@ fun () ->
-      let _checked = List.iter 
-        (fun (vname, vty) ->  
+      let checked = List.map 
+        (fun (vname, args) ->  
           Diag.with_context (Printf.sprintf "constructor '%s'" vname) @@ fun () ->
-          List.iter (fun t -> ignore @@ verify_type typs @@ rigidify t) vty)
-        _variants
+          (vname, List.map check_arg args))
+        variants
+      in
+      let ret = 
+        let typs' = Env.update name 
+          (function
+            | Some info -> Some { info with variants = checked }
+            | None -> None) 
+          typs 
+        in
+        let ctors' = List.fold_left
+          (fun acc (vname, arg_typs) ->
+            Env.update vname (function
+              | Some info -> Some { info with arg_typs }
+              | None -> None) 
+            acc)
+          ctors checked
+        in
+        Some (typs', ctors')
       in
 
       (* DEBUG *)
-      _variants
+      variants
       |> List.map (fun (name, tys) -> (name, (List.map (show_typ) tys)))
       |> List.map (fun (name, tys) -> Printf.sprintf "  | %s(%s)" name (String.concat ", " tys))
       |> String.concat "\n"
-      |> (fun varians -> Printf.sprintf "> type %s<%s>\n%s\n" name (String.concat ", " _params) varians)
-      |> (Log.debug "%s")
+      |> (fun varians -> Printf.sprintf "> type %s<%s>\n%s\n" name (String.concat ", " params) varians)
+      |> (Log.debug "%s");
+      ret
   | FnDecl { name; type_params; params; ret_ty; body } ->
       Diag.with_context (Printf.sprintf "fn '%s'" name) @@ fun () ->
       let rigid_sub = List.map (fun v -> (v, TRigid v)) type_params in
@@ -308,11 +317,18 @@ let check_decl (env: scheme Env.t) (ctors: ctor_info Env.t) (typs: type_info Env
       in
       Log.span dgb_fmt @@ fun () ->
         let ctx = { subst = []; next_id = 0; ctors; typs; rigid_sub } in
-        expct ctx local_env body (verify_type typs @@ rigidify ret_ty)
+        expct ctx local_env body (verify_type typs @@ rigidify ret_ty);
+        None
 ;;
 
+(* TODO: Three passes: collect headers, check them, check signatures, then the bodies *)
 let typecheck (decls: program): scheme Env.t =
   let (env, ctors, typs) = collect_decls decls in
-  List.iter (check_decl env ctors typs) decls;
+  ignore @@ List.fold_left 
+    (fun (env, ctors, typs) decl -> 
+      match check_decl env ctors typs decl with
+      | Some (typs', ctors') -> (env, ctors', typs')
+      | None -> (env, ctors, typs))
+    (env, ctors, typs) decls;
   env
 ;;
